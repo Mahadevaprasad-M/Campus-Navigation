@@ -1,5 +1,5 @@
-# Use the actively maintained Eclipse Temurin JDK image
-FROM eclipse-temurin:17-jdk-slim
+# Use the standard Eclipse Temurin JDK image (slim variant is unavailable)
+FROM eclipse-temurin:17-jdk
 
 # Set the working directory
 WORKDIR /app
