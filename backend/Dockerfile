@@ -1,14 +1,14 @@
-# Use the standard Eclipse Temurin JDK image (slim variant is unavailable)
+# Use Eclipse Temurin JDK 17 (the official replacement for openjdk)
 FROM eclipse-temurin:17-jdk
 
-# Set the working directory
+# Set the working directory inside the container
 WORKDIR /app
 
-# Copy the backend source code and data
-COPY backend/ ./backend/
+# Copy the Java sources and data files
+COPY . /app
 
-# Compile the Java files
-RUN javac backend/*.java
+# Compile all .java files into .class files
+RUN javac *.java
 
-# Run the application (Render will automatically provide the PORT variable)
-CMD ["java", "-cp", "backend", "NavigationServer"]
+# Run the server
+CMD ["java", "NavigationServer"]
