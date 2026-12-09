@@ -1,19 +1,3 @@
-/* =====================================================================
- * FILE:    NavigationServer.java
- * PROJECT: Campus Navigation System
- * COLLEGE: Government Engineering College, Chamarajanagar
- * PURPOSE: Main class. Starts the HTTP server on port 8080 and
- *          registers two handlers:
- *
- *             /api/*  -> ApiHandler         (JSON endpoints)
- *             /*      -> StaticFileHandler  (HTML/CSS/JS files)
- *
- * HOW TO RUN:
- *   1. Compile:   javac *.java
- *   2. Run:       java NavigationServer
- *   3. Open:      http://localhost:8080/loc/entrance
- * ===================================================================== */
-
 import com.sun.net.httpserver.HttpServer;
 
 import java.io.IOException;
@@ -31,7 +15,7 @@ public class NavigationServer {
      * -----------------------------------------------------------------
      */
 
-    // Default port. If it is busy, we try 8081, 8082, ... up to 8090.
+    // Default port for local development. If it is busy, we try 8081, etc.
     private static final int START_PORT = 8080;
     private static final int END_PORT = 8090;
 
@@ -53,10 +37,6 @@ public class NavigationServer {
             System.out.println();
             System.out.println("ERROR: Could not find locations.json anywhere.");
             System.out.println("Make sure backend/data/locations.json exists.");
-            System.out.println("Common locations checked:");
-            System.out.println("   backend/data/");
-            System.out.println("   data/");
-            System.out.println("   ../backend/data/");
             return;
         }
 
@@ -72,10 +52,8 @@ public class NavigationServer {
         }
 
         // ---- Step 4: find where the frontend folder lives ----
-        // ---- Step 4: find where the frontend folder lives ----
-        // NOTE: On Render (backend-only deployment), the frontend is not
-        // present because it is hosted on GitHub Pages. So we just warn
-        // and continue — the API endpoints still work fine.
+        // On Render, the frontend is usually hosted on GitHub Pages. 
+        // So we just warn and continue — the API endpoints still work fine.
         String frontendFolder = findFrontendFolder();
         if (frontendFolder == null) {
             System.out.println();
@@ -84,31 +62,44 @@ public class NavigationServer {
             System.out.println("    API endpoints will still work.");
         }
 
-        // ---- Step 5: pick a free port ----
-        int port = pickFreePort(START_PORT, END_PORT);
+        // ---- Step 5: pick a port (Render Fix Applied) ----
+        int port = -1;
+        String renderPort = System.getenv("PORT");
+        
+        if (renderPort != null && !renderPort.isEmpty()) {
+            // We are on Render (or a similar PaaS)
+            try {
+                port = Integer.parseInt(renderPort);
+            } catch (NumberFormatException e) {
+                System.out.println("ERROR: Invalid PORT environment variable.");
+                return;
+            }
+        } else {
+            // We are running locally
+            port = pickFreePort(START_PORT, END_PORT);
+        }
+
         if (port < 0) {
             System.out.println();
-            System.out.println("ERROR: No free port in range "
-                    + START_PORT + "-" + END_PORT + ".");
-            System.out.println("Close any program using those ports and try again.");
+            System.out.println("ERROR: No free port found.");
             return;
         }
 
         // ---- Step 6: start the HTTP server ----
         HttpServer server;
         try {
-            server = HttpServer.create(new InetSocketAddress(port), 0);
+            // Bind to 0.0.0.0 so Render can route external traffic to it
+            server = HttpServer.create(new InetSocketAddress("0.0.0.0", port), 0);
 
-            // Register the API handler (always available).
+            // Register the API handler
             server.createContext("/api/", new ApiHandler(graph));
             server.createContext("/api", new ApiHandler(graph));
 
-            // Register the static file handler only if the frontend exists.
-            // On Render we skip this because the frontend is on GitHub Pages.
+            // Register static file handler only if frontend exists locally
             if (frontendFolder != null) {
                 server.createContext("/", new StaticFileHandler(frontendFolder));
             } else {
-                // Fallback for / — just tells the client this is the API server.
+                // Fallback for / — tells the client this is the API server.
                 server.createContext("/", new com.sun.net.httpserver.HttpHandler() {
                     public void handle(com.sun.net.httpserver.HttpExchange ex) throws java.io.IOException {
                         String body = "Campus Navigation API is running.\n"
@@ -123,9 +114,7 @@ public class NavigationServer {
                 });
             }
 
-            // Simple thread pool (4 threads is plenty for a class demo).
             server.setExecutor(Executors.newFixedThreadPool(4));
-
             server.start();
         } catch (IOException e) {
             System.out.println();
@@ -148,93 +137,43 @@ public class NavigationServer {
             }
         });
 
-        // ---- Step 9: keep the program running until Ctrl+C ----
+        // ---- Step 9: keep the program running ----
         try {
             Thread.currentThread().join();
         } catch (InterruptedException e) {
-            // Ignore — the shutdown hook handles everything.
+            // Ignore
         }
     }
 
-    /*
-     * -----------------------------------------------------------------
-     * 3. FIND DATA FOLDER
-     * -----------------------------------------------------------------
-     * Tries several common locations for backend/data/.
-     * Returns the first folder that contains locations.json.
-     * -----------------------------------------------------------------
-     */
     private static String findDataFolder() {
-
-        String[] candidates = {
-                "data", // run from backend/
-                "backend/data", // run from project root
-                "../backend/data", // run from a subfolder
-                "src/backend/data"
-        };
-
-        for (int i = 0; i < candidates.length; i++) {
-            Path testFile = Paths.get(candidates[i], "locations.json");
+        String[] candidates = { "data", "backend/data", "../backend/data", "src/backend/data" };
+        for (String candidate : candidates) {
+            Path testFile = Paths.get(candidate, "locations.json");
             if (Files.exists(testFile)) {
-                return candidates[i];
+                return candidate;
             }
         }
-
         return null;
     }
 
-    /*
-     * -----------------------------------------------------------------
-     * 4. FIND FRONTEND FOLDER
-     * -----------------------------------------------------------------
-     * Same idea: try common locations, return the first that works.
-     * -----------------------------------------------------------------
-     */
     private static String findFrontendFolder() {
-
-        String[] candidates = {
-                "frontend", // run from project root
-                "../frontend", // run from backend/
-                "backend/frontend",
-                "src/frontend"
-        };
-
-        for (int i = 0; i < candidates.length; i++) {
-            Path testFile = Paths.get(candidates[i], "index.html");
+        String[] candidates = { "frontend", "../frontend", "backend/frontend", "src/frontend" };
+        for (String candidate : candidates) {
+            Path testFile = Paths.get(candidate, "index.html");
             if (Files.exists(testFile)) {
-                return candidates[i];
+                return candidate;
             }
         }
-
         return null;
     }
 
-    /*
-     * -----------------------------------------------------------------
-     * 5. PICK A FREE PORT
-     * -----------------------------------------------------------------
-     * Tries START_PORT, then START_PORT+1, up to END_PORT.
-     * Returns -1 if none is free.
-     * -----------------------------------------------------------------
-     */
     private static int pickFreePort(int startPort, int endPort) {
-
         for (int port = startPort; port <= endPort; port++) {
-            if (isPortFree(port)) {
-                return port;
-            }
+            if (isPortFree(port)) return port;
         }
         return -1;
     }
 
-    /*
-     * -----------------------------------------------------------------
-     * 6. CHECK IF A PORT IS FREE
-     * -----------------------------------------------------------------
-     * A port is "free" if we can open a ServerSocket on it and
-     * then close it immediately.
-     * -----------------------------------------------------------------
-     */
     private static boolean isPortFree(int port) {
         java.net.ServerSocket testSocket = null;
         try {
@@ -244,42 +183,22 @@ public class NavigationServer {
             return false;
         } finally {
             if (testSocket != null) {
-                try {
-                    testSocket.close();
-                } catch (IOException e) {
-                    // Ignore — nothing we can do here.
-                }
+                try { testSocket.close(); } catch (IOException e) { }
             }
         }
     }
 
-    /*
-     * -----------------------------------------------------------------
-     * 7. PRINT HEADER
-     * -----------------------------------------------------------------
-     */
     private static void printHeader() {
         System.out.println();
         System.out.println("=================================================");
         System.out.println("  CAMPUS NAVIGATION SYSTEM");
         System.out.println("  Government Engineering College, Chamarajanagar");
-        System.out.println("  3rd Semester CSE  |  Mini-Project");
         System.out.println("=================================================");
         System.out.println();
     }
 
-    /*
-     * -----------------------------------------------------------------
-     * 8. PRINT BANNER
-     * -----------------------------------------------------------------
-     */
-    private static void printBanner(int port,
-            CampusGraph graph,
-            String frontendFolder,
-            String dataFolder) {
-
+    private static void printBanner(int port, CampusGraph graph, String frontendFolder, String dataFolder) {
         String baseUrl = "http://localhost:" + port;
-
         System.out.println();
         System.out.println("-------------------------------------------------");
         System.out.println("  SERVER RUNNING");
@@ -288,23 +207,12 @@ public class NavigationServer {
         System.out.println("  Nodes        : " + graph.getNodeCount());
         System.out.println("  Edges        : " + graph.getEdgeCount());
         System.out.println("  Data folder  : " + dataFolder);
-        System.out.println("  Frontend     : " + frontendFolder);
-        System.out.println();
-        System.out.println("  OPEN IN BROWSER:");
-        System.out.println("    Home              " + baseUrl + "/");
-        System.out.println("    QR demo           " + baseUrl + "/loc/entrance");
+        System.out.println("  Frontend     : " + (frontendFolder != null ? frontendFolder : "None (API only)"));
         System.out.println();
         System.out.println("  API ENDPOINTS:");
-        System.out.println("    All locations     " + baseUrl + "/api/locations");
-        System.out.println("    One location      " + baseUrl + "/api/location/library");
-        System.out.println("    Route             " + baseUrl
-                + "/api/path?from=entrance&to=principal");
-        System.out.println("    Route (BFS)       " + baseUrl
-                + "/api/path?from=entrance&to=principal&algo=bfs");
-        System.out.println("    Health check      " + baseUrl + "/api/health");
-        System.out.println();
-        System.out.println("  Press Ctrl+C to stop the server.");
-        System.out.println("-------------------------------------------------");
+        System.out.println("    Health check : " + baseUrl + "/api/health");
+        System.out.println("    All locations: " + baseUrl + "/api/locations");
+        System.out.println("    Route        : " + baseUrl + "/api/path?from=entrance&to=principal");
         System.out.println();
     }
 }
